@@ -22,4 +22,5 @@ export default {
 		'Reinicialização concluída, esta aba do navegador pode agora ser fechada.',
 	'resetSettings-label': 'Redefinir Configurações',
 	'settings-label': 'Configurações',
+	'wifi-label': 'Configuração de Wi-Fi',
 };

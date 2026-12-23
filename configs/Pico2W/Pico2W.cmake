@@ -1,0 +1,4 @@
+set(PICO_BOARD pico2_w)
+set(PICO_PLATFORM rp2350-arm-s)
+set(GP2040_BT_HOST ON)
+set(GP2040_WIFI_CONFIG ON)

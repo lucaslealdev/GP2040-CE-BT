@@ -2,6 +2,10 @@
 #include "drivers/shared/driverhelper.h"
 #include "class/net/net_device.h"
 #include "rndis.h"
+#if GP2040_WIFI_CONFIG
+#include "eventmanager.h"
+#include "wifi/wifi_config.h"
+#endif
 
 // Bulk endpoint size for the RNDIS/ECM/NCM data interface (full speed).
 // TinyUSB 0.21 removed CFG_TUD_NET_ENDPOINT_SIZE.
@@ -63,6 +67,11 @@ void NetDriver::initialize() {
 // Run RNDIS task from web config
 bool NetDriver::process(Gamepad * gamepad) {
     rndis_task();
+#if GP2040_WIFI_CONFIG
+    wifi_config_task();
+    if (wifi_config_idle_timeout_reached())
+        EventManager::getInstance().triggerEvent(new GPRestartEvent(System::BootMode::GAMEPAD));
+#endif
     return false;
 }
 

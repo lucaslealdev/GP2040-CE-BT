@@ -44,6 +44,11 @@
 #include "addons/he_trigger.h"
 #include "addons/turbo.h"
 #include "addons/reactiveleds.h"
+#if GP2040_WIFI_CONFIG
+#include "lwip/ip.h"
+#include "pico/rand.h"
+#include "wifi/wifi_config.h"
+#endif
 
 #define PATH_CGI_ACTION "/cgi/action"
 
@@ -53,12 +58,13 @@
 
 extern struct fsdata_file file__index_html[];
 
-const static char* spaPaths[] = { "/animation", "/backup", "/display-config", "/led-config", "/pin-mapping", "/settings", "/reset-settings", "/add-ons", "/macro", "/peripheral-mapping", "/boot-mode-mapping" };
+const static char* spaPaths[] = { "/animation", "/backup", "/display-config", "/led-config", "/pin-mapping", "/settings", "/reset-settings", "/add-ons", "/macro", "/peripheral-mapping", "/boot-mode-mapping", "/wifi" };
 const static char* excludePaths[] = { "/css", "/images", "/js", "/static" };
 const static uint32_t rebootDelayMs = 500;
 static string http_post_uri;
 static char http_post_payload[LWIP_HTTPD_POST_MAX_PAYLOAD_LEN];
 static uint16_t http_post_payload_len = 0;
+static void* http_post_connection = nullptr;
 
 // Don't inline this function, we do not want to consume stack space in the calling function
 template <typename T, typename K>
@@ -288,7 +294,10 @@ enum class HttpStatusCode
 {
     _200,
     _400,
+    _401,
+    _403,
     _404,
+    _429,
     _500,
 };
 
@@ -313,7 +322,10 @@ int set_file_data(fs_file* file, const DataAndStatusCode& dataAndStatusCode)
     {
         case HttpStatusCode::_200: statusCodeStr = "200 OK"; break;
         case HttpStatusCode::_400: statusCodeStr = "400 Bad Request"; break;
+        case HttpStatusCode::_401: statusCodeStr = "401 Unauthorized"; break;
+        case HttpStatusCode::_403: statusCodeStr = "403 Forbidden"; break;
         case HttpStatusCode::_404: statusCodeStr = "404 Not Found"; break;
+        case HttpStatusCode::_429: statusCodeStr = "429 Too Many Requests"; break;
         case HttpStatusCode::_500: statusCodeStr = "500 Internal Server Error"; break;
     }
 
@@ -399,6 +411,90 @@ void load_hotkey(const HotkeyEntry* hotkey, DynamicJsonDocument& doc, const stri
     writeDoc(doc, hotkey_key, "action", hotkey->action);
 }
 
+static const char API_PREFIX[] = "/api/";
+static const size_t API_PREFIX_LENGTH = sizeof(API_PREFIX) - 1;
+
+#if GP2040_WIFI_CONFIG
+// Requests from the USB host are trusted. Everyone else must log in with the PIN and
+// then use /api/~<token>/<name>. The token is in the path because lwIP's httpd does
+// not hand over the headers of a GET.
+static const size_t API_TOKEN_LENGTH = 16;
+static const uint32_t LOGIN_MAX_FAILURES = 5;
+static const uint32_t LOGIN_LOCK_MS = 30000;
+static char apiToken[API_TOKEN_LENGTH + 1] = "";
+static uint32_t loginFailures = 0;
+static uint32_t loginLockedAt = 0;
+
+static bool requestIsFromUsb()
+{
+#if GP2040_WIFI_AUTH_TEST
+    return false;
+#else
+    // Decided by the interface the packet came in on. lwIP accepts packets for the
+    // USB address on any interface, so the addresses prove nothing. The interface is
+    // NULL outside of packet processing, which counts as not trusted.
+    return ip_current_input_netif() == rndis_get_netif();
+#endif
+}
+
+// Takes the same time wherever the difference is
+static bool secretEquals(const char* expected, const char* received, size_t receivedLength)
+{
+    const size_t length = strlen(expected);
+    uint8_t difference = length != receivedLength;
+    for (size_t i = 0; i < receivedLength; i++)
+        difference |= received[i] ^ (i < length ? expected[i] : 0);
+    return difference == 0;
+}
+
+// True from the moment a complete POST is received until its handler returns. The
+// buffer outlives the request, so without this a GET could reuse the PIN of an
+// earlier POST.
+static bool postReady = false;
+static int postContentLength = 0;
+
+static void clearPostData()
+{
+    if (!postReady)
+        return;
+    memset(http_post_payload, 0, http_post_payload_len);
+    http_post_payload_len = 0;
+    postReady = false;
+}
+#endif
+
+// Checks if a request for /api/... may run and sets name to its path without the token
+static HttpStatusCode authorizeApiRequest(const char* path, string& name)
+{
+    const char* handler = path + API_PREFIX_LENGTH;
+
+#if GP2040_WIFI_CONFIG
+    bool hasToken = false;
+    if (handler[0] == '~')
+    {
+        const char* token = handler + 1;
+        const char* end = strchr(token, '/');
+        if (end == nullptr)
+            return HttpStatusCode::_401;
+        hasToken = apiToken[0] != '\0' && secretEquals(apiToken, token, end - token);
+        handler = end + 1;
+    }
+    if (!requestIsFromUsb())
+    {
+        if (!hasToken && strcmp(handler, "login") != 0)
+            return HttpStatusCode::_401;
+        if (strcmp(handler, "setWifiOptions") == 0)
+            return HttpStatusCode::_403;
+        if (hasToken)
+            wifi_config_note_activity();
+    }
+#endif
+
+    name = API_PREFIX;
+    name += handler;
+    return HttpStatusCode::_200;
+}
+
 // LWIP callback on HTTP POST to validate the URI
 err_t httpd_post_begin(void *connection, const char *uri, const char *http_request,
                        uint16_t http_request_len, int content_len, char *response_uri,
@@ -407,14 +503,26 @@ err_t httpd_post_begin(void *connection, const char *uri, const char *http_reque
     LWIP_UNUSED_ARG(http_request);
     LWIP_UNUSED_ARG(http_request_len);
     LWIP_UNUSED_ARG(content_len);
-    LWIP_UNUSED_ARG(response_uri);
-    LWIP_UNUSED_ARG(response_uri_len);
     LWIP_UNUSED_ARG(post_auto_wnd);
 
-    if (!uri || strncmp(uri, "/api", 4) != 0) {
+    if (!uri || strncmp(uri, API_PREFIX, API_PREFIX_LENGTH) != 0) {
         return ERR_ARG;
     }
 
+    // Refuse before touching the globals below, which another request may be using.
+    // httpd then opens response_uri, and fs_open_custom() answers with the error.
+    string name;
+    if (authorizeApiRequest(uri, name) != HttpStatusCode::_200) {
+        strncpy(response_uri, uri, response_uri_len);
+        response_uri[response_uri_len - 1] = '\0';
+        return ERR_VAL;
+    }
+
+    http_post_connection = connection;
+#if GP2040_WIFI_CONFIG
+    postReady = false;
+    postContentLength = content_len;
+#endif
     http_post_uri = uri;
     http_post_payload_len = 0;
     memset(http_post_payload, 0, LWIP_HTTPD_POST_MAX_PAYLOAD_LEN);
@@ -424,7 +532,11 @@ err_t httpd_post_begin(void *connection, const char *uri, const char *http_reque
 // LWIP callback on HTTP POST to for receiving payload
 err_t httpd_post_receive_data(void *connection, struct pbuf *p)
 {
-    LWIP_UNUSED_ARG(connection);
+    // A newer request took over the buffer
+    if (connection != http_post_connection) {
+        pbuf_free(p);
+        return ERR_ABRT;
+    }
 
     struct pbuf *head = p;
 
@@ -459,9 +571,10 @@ err_t httpd_post_receive_data(void *connection, struct pbuf *p)
 // LWIP callback to set the HTTP POST response_uri, which can then be looked up via the fs_custom callbacks
 void httpd_post_finished(void *connection, char *response_uri, uint16_t response_uri_len)
 {
-    LWIP_UNUSED_ARG(connection);
-
-    if (http_post_payload_len != 0xffff) {
+    if (connection == http_post_connection && http_post_payload_len != 0xffff) {
+#if GP2040_WIFI_CONFIG
+        postReady = http_post_payload_len == postContentLength;
+#endif
         strncpy(response_uri, http_post_uri.c_str(), response_uri_len);
         response_uri[response_uri_len - 1] = '\0';
     }
@@ -3537,6 +3650,8 @@ DataAndStatusCode setConfig()
         const Config& currentConfig = Storage::getInstance().getConfig();
         config->has_switchIdentitySeed = currentConfig.has_switchIdentitySeed;
         config->switchIdentitySeed = currentConfig.switchIdentitySeed;
+        config->has_wifiOptions = currentConfig.has_wifiOptions;
+        config->wifiOptions = currentConfig.wifiOptions;
         Storage::getInstance().getConfig() = *config.get();
         config.reset();
         if (Storage::getInstance().save(true))
@@ -3687,6 +3802,115 @@ std::string getBoardDefinition() {
     return serialize_json(doc);
 }
 
+std::string getWifiOptions()
+{
+    DynamicJsonDocument doc(1024);
+#if GP2040_WIFI_CONFIG
+    static const char* const STATES[] = { "off", "connecting", "connected", "error" };
+    static const char* const ERRORS[] = { "", "radio", "auth", "not-found", "failed", "lost", "subnet" };
+
+    const WifiOptions& options = Storage::getInstance().getWifiOptions();
+    wifi_config_status_t status;
+    wifi_config_get_status(&status);
+    char ip[16];
+    char mac[18];
+    snprintf(ip, sizeof(ip), "%u.%u.%u.%u", status.ip[0], status.ip[1], status.ip[2], status.ip[3]);
+    snprintf(mac, sizeof(mac), "%02x:%02x:%02x:%02x:%02x:%02x",
+        status.mac[0], status.mac[1], status.mac[2], status.mac[3], status.mac[4], status.mac[5]);
+
+    doc["supported"] = true;
+    doc["editable"] = requestIsFromUsb();
+    doc["enabled"] = options.enabled;
+    doc["ssid"] = static_cast<const char*>(options.ssid);
+    doc["hasPassword"] = options.password[0] != '\0';
+    doc["hasPin"] = options.pin[0] != '\0';
+    doc["state"] = STATES[status.state];
+    doc["error"] = ERRORS[status.error];
+    doc["ip"] = status.state == WIFI_CONFIG_STATE_CONNECTED ? ip : "";
+    doc["mac"] = status.state == WIFI_CONFIG_STATE_OFF ? "" : mac;
+    doc["rssi"] = status.rssi;
+#else
+    doc["supported"] = false;
+#endif
+    return serialize_json(doc);
+}
+
+#if GP2040_WIFI_CONFIG
+static DataAndStatusCode wifiOptionsError(const char* error)
+{
+    return DataAndStatusCode(string("{\"success\":false,\"error\":\"") + error + "\"}", HttpStatusCode::_400);
+}
+
+// The response never repeats the request, which holds the password and the PIN
+DataAndStatusCode setWifiOptions()
+{
+    DynamicJsonDocument doc = get_post_data();
+    WifiOptions& options = Storage::getInstance().getWifiOptions();
+
+    const char* ssid = doc["ssid"] | static_cast<const char*>(options.ssid);
+    // Left out means unchanged. An empty password is an open network.
+    const char* password = doc["password"] | static_cast<const char*>(options.password);
+    const char* pin = doc["pin"] | static_cast<const char*>(options.pin);
+    const bool enabled = doc["enabled"] | options.enabled;
+
+    const size_t passwordLength = strlen(password);
+    const size_t pinLength = strlen(pin);
+    if (strlen(ssid) >= sizeof(options.ssid) || (enabled && ssid[0] == '\0'))
+        return wifiOptionsError("ssid");
+    if (passwordLength >= sizeof(options.password) || (passwordLength > 0 && passwordLength < 8))
+        return wifiOptionsError("password");
+    if (pinLength >= sizeof(options.pin) || ((enabled || pinLength > 0) && pinLength < WIFI_CONFIG_MIN_PIN_LENGTH))
+        return wifiOptionsError("pin");
+
+    // The pointers may be the destination itself
+    memmove(options.ssid, ssid, strlen(ssid) + 1);
+    memmove(options.password, password, passwordLength + 1);
+    memmove(options.pin, pin, pinLength + 1);
+    options.enabled = enabled;
+
+    if (!Storage::getInstance().save(true))
+        return DataAndStatusCode("{\"success\":false,\"error\":\"save\"}", HttpStatusCode::_500);
+    return DataAndStatusCode("{\"success\":true}", HttpStatusCode::_200);
+}
+
+DataAndStatusCode login()
+{
+    if (!postReady)
+        return DataAndStatusCode("{\"success\":false}", HttpStatusCode::_400);
+
+    if (loginFailures >= LOGIN_MAX_FAILURES)
+    {
+        const uint32_t elapsed = getMillis() - loginLockedAt;
+        if (elapsed < LOGIN_LOCK_MS)
+        {
+            const uint32_t seconds = (LOGIN_LOCK_MS - elapsed + 999) / 1000;
+            return DataAndStatusCode("{\"success\":false,\"retryAfter\":" + std::to_string(seconds) + "}", HttpStatusCode::_429);
+        }
+        loginFailures = 0;
+    }
+
+    const DynamicJsonDocument doc = get_post_data();
+    const char* received = doc["pin"] | "";
+    const WifiOptions& options = Storage::getInstance().getWifiOptions();
+    if (strlen(options.pin) < WIFI_CONFIG_MIN_PIN_LENGTH || !secretEquals(options.pin, received, strlen(received)))
+    {
+        if (++loginFailures >= LOGIN_MAX_FAILURES)
+            loginLockedAt = getMillis();
+        return DataAndStatusCode("{\"success\":false}", HttpStatusCode::_401);
+    }
+
+    loginFailures = 0;
+    if (apiToken[0] == '\0')
+    {
+        const uint64_t random = get_rand_64();
+        snprintf(apiToken, sizeof(apiToken), "%08lx%08lx",
+            static_cast<unsigned long>(random >> 32), static_cast<unsigned long>(random & 0xFFFFFFFF));
+    }
+    wifi_config_note_activity();
+    return DataAndStatusCode(string("{\"success\":true,\"token\":\"") + apiToken + "\"}", HttpStatusCode::_200);
+}
+#endif
+
 typedef std::string (*HandlerFuncPtr)();
 static const std::pair<const char*, HandlerFuncPtr> handlerFuncs[] =
 {
@@ -3759,6 +3983,7 @@ static const std::pair<const char*, HandlerFuncPtr> handlerFuncs[] =
     { "/api/getBoardDefinition", getBoardDefinition },
     { "/api/getBootModeOptions", getBootModeOptions },
     { "/api/setBootModeOptions", setBootModeOptions },
+    { "/api/getWifiOptions", getWifiOptions },
 #if !defined(NDEBUG)
     { "/api/echo", echo },
 #endif
@@ -3768,13 +3993,25 @@ typedef DataAndStatusCode (*HandlerFuncStatusCodePtr)();
 static const std::pair<const char*, HandlerFuncStatusCodePtr> handlerFuncsWithStatusCode[] =
 {
     { "/api/setConfig", setConfig },
+#if GP2040_WIFI_CONFIG
+    { "/api/setWifiOptions", setWifiOptions },
+    { "/api/login", login },
+#endif
 };
 
-int fs_open_custom(struct fs_file *file, const char *name)
+static int open_api(struct fs_file *file, const char *path)
 {
+    string name;
+    const HttpStatusCode status = authorizeApiRequest(path, name);
+    if (status != HttpStatusCode::_200)
+    {
+        const char* error = status == HttpStatusCode::_403 ? "{\"success\":false,\"error\":\"usb-only\"}" : "{\"success\":false,\"error\":\"unauthorized\"}";
+        return set_file_data(file, DataAndStatusCode(error, status));
+    }
+
     for (const auto& handlerFunc : handlerFuncs)
     {
-        if (strcmp(handlerFunc.first, name) == 0)
+        if (name == handlerFunc.first)
         {
             return set_file_data(file, handlerFunc.second());
         }
@@ -3782,10 +4019,30 @@ int fs_open_custom(struct fs_file *file, const char *name)
 
     for (const auto& handlerFunc : handlerFuncsWithStatusCode)
     {
-        if (strcmp(handlerFunc.first, name) == 0)
+        if (name == handlerFunc.first)
         {
             return set_file_data(file, handlerFunc.second());
         }
+    }
+
+    return 0;
+}
+
+int fs_open_custom(struct fs_file *file, const char *name)
+{
+#if GP2040_WIFI_CONFIG
+    // There is a computer on the USB port, so nobody is waiting to get back to a game
+    if (requestIsFromUsb())
+        wifi_config_disable_idle_timeout();
+#endif
+
+    if (strncmp(name, API_PREFIX, API_PREFIX_LENGTH) == 0)
+    {
+        const int opened = open_api(file, name);
+#if GP2040_WIFI_CONFIG
+        clearPostData();
+#endif
+        return opened;
     }
 
     for (const char* excludePath : excludePaths)

@@ -670,9 +670,9 @@ bool PS4Driver::process(Gamepad * gamepad) {
             // make the assumption that since touchpad button is already being pressed, 
             // the first touch position is in use and no other "touches" will be present
             if (gamepad->pressedA3()) {
-                touchpadData.p1.set_x(PS4_TP_X_MIN);
+                touchpadData.p1.set_x(PS4_TP_X_MAX / 4);
             } else if (gamepad->pressedA4()) {
-                touchpadData.p1.set_x(PS4_TP_X_MAX);
+                touchpadData.p1.set_x(PS4_TP_X_MAX * 3 / 4);
             } else {
                 touchpadData.p1.set_x(PS4_TP_X_MAX / 2);
             }
@@ -848,10 +848,9 @@ uint16_t PS4Driver::get_report(uint8_t report_id, hid_report_type_t report_type,
         return sizeof(ps4Report);
     }
 
-    // Do nothing if we do not have host authentication data or a driver to run on
-    if ( ps4AuthData == nullptr || ps4AuthDriver == nullptr) {
-        return sizeof(ps4Report);
-    }
+    // The console identifies the controller with the definition, calibration, MAC and
+    // version reports, so those are answered even when no authentication is loaded.
+    const bool hasAuth = ps4AuthData != nullptr && ps4AuthDriver != nullptr;
 
     uint8_t data[64] = {};
     uint32_t crc32;
@@ -890,6 +889,9 @@ uint16_t PS4Driver::get_report(uint8_t report_id, hid_report_type_t report_type,
             return responseLen;
         // Use our private RSA key to sign the nonce and return chunks
         case PS4AuthReport::PS4_GET_SIGNATURE_NONCE:
+            if (!hasAuth) {
+                return 0; // nothing was signed
+            }
             // We send 56 byte chunks back to the PS4, we've already calculated these
             data[0] = 0xF1;
             data[1] = cur_nonce_id;    // nonce_id
@@ -913,7 +915,7 @@ uint16_t PS4Driver::get_report(uint8_t report_id, hid_report_type_t report_type,
         case PS4AuthReport::PS4_GET_SIGNING_STATE:  // Are we ready to sign?
             data[0] = 0xF2;
             data[1] = cur_nonce_id;
-            data[2] = (ps4AuthData->passthrough_state == GPAuthState::send_auth_dongle_to_console) ? 0 : 16; // 0 means auth is ready, 16 means we're still signing
+            data[2] = (hasAuth && ps4AuthData->passthrough_state == GPAuthState::send_auth_dongle_to_console) ? 0 : 16; // 0 means auth is ready, 16 means we're still signing
             memset(&data[3], 0, 9);
             crc32 = CRC32::calculate(data, 12);
             memcpy(&data[12], &crc32, sizeof(uint32_t));
@@ -925,8 +927,10 @@ uint16_t PS4Driver::get_report(uint8_t report_id, hid_report_type_t report_type,
             }
             responseLen = MIN(reqlen, sizeof(output_0xf3));
             memcpy(buffer, output_0xf3, responseLen);
-            ps4AuthData->passthrough_state = GPAuthState::auth_idle_state;
-            ps4AuthDriver->resetAuth(); // reset our auth driver (ps4 keys or usb host)
+            if (hasAuth) {
+                ps4AuthData->passthrough_state = GPAuthState::auth_idle_state;
+                ps4AuthDriver->resetAuth(); // reset our auth driver (ps4 keys or usb host)
+            }
             return responseLen;
         default:
             break;

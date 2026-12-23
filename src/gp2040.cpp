@@ -36,6 +36,9 @@
 #include "addons/rotaryencoder.h"
 #include "addons/i2c_gpio_pcf8575.h"
 #include "addons/gamepad_usb_host.h"
+#if GP2040_BT_HOST
+#include "addons/gamepad_bt_host.h"
+#endif
 #include "addons/he_trigger.h"
 #include "addons/tg16_input.h"
 #include "addons/slider_profile.h"
@@ -47,6 +50,9 @@
 #include "hardware/adc.h"
 
 #include "rndis.h"
+#if GP2040_WIFI_CONFIG
+#include "wifi/wifi_config.h"
+#endif
 
 // TinyUSB
 #include "tusb.h"
@@ -109,6 +115,9 @@ void GP2040::setup() {
 	// Setup Add-ons
 	addons.LoadUSBAddon(new KeyboardHostAddon());
 	addons.LoadUSBAddon(new GamepadUSBHostAddon());
+#if GP2040_BT_HOST
+	addons.LoadAddon(new GamepadBTHostAddon());
+#endif
 	addons.LoadAddon(new AnalogInput());
 	HETriggerAddon* heTrigger = new HETriggerAddon();
 	if (addons.LoadAddon(heTrigger))
@@ -276,6 +285,13 @@ void __not_in_flash_func(GP2040::run)() {
 	GamepadState prevState;
 	USBFunctionManager& usbFunctions = USBFunctionManager::getInstance();
 
+#if GP2040_WIFI_CONFIG
+	// The radio firmware takes a while to load, so do it before USB enumeration
+	const WifiOptions& wifiOptions = Storage::getInstance().getWifiOptions();
+	const bool wifiStarted = configMode && wifiOptions.enabled && wifiOptions.ssid[0] != '\0' &&
+		strlen(wifiOptions.pin) >= WIFI_CONFIG_MIN_PIN_LENGTH && wifi_config_init();
+#endif
+
 	// Start the TinyUSB Device functionality
 	const tusb_rhport_init_t dev_init = { .role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_AUTO };
 	tusb_init(TUD_OPT_RHPORT, &dev_init);
@@ -285,6 +301,10 @@ void __not_in_flash_func(GP2040::run)() {
 
 	if (configMode == true ) {
 		rndis_init(WEB_CONFIG_HOSTNAME);
+#if GP2040_WIFI_CONFIG
+		if (wifiStarted)
+			wifi_config_start(wifiOptions.ssid, wifiOptions.password, WEB_CONFIG_HOSTNAME);
+#endif
 	}
 
 	while (1) { // LOOP

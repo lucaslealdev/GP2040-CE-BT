@@ -751,6 +751,26 @@ async function reboot(bootMode) {
 		.catch(console.error);
 }
 
+async function getWifiOptions() {
+	try {
+		const response = await Http.get(`${baseUrl}/api/getWifiOptions`);
+		return response.data;
+	} catch (error) {
+		console.error(error);
+	}
+}
+
+async function setWifiOptions(options) {
+	return Http.post(`${baseUrl}/api/setWifiOptions`, options)
+		.then((response) => response.data)
+		.catch(console.error);
+}
+
+// Any call over Wi-Fi restarts the board's idle timer
+async function keepAlive() {
+	return Http.get(`${baseUrl}/api/getFirmwareVersion`).catch(() => undefined);
+}
+
 function sanitizeRequest(request) {
 	const newRequest = { ...request };
 	delete newRequest.usedPins;
@@ -787,6 +807,9 @@ async function clearAnimationButtonTestMode(options) {
 }
 
 export default {
+	getWifiOptions,
+	setWifiOptions,
+	keepAlive,
 	resetSettings,
 	getAnimationOptions,
 	setAnimationOptions,

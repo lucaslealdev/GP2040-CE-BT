@@ -1077,6 +1077,15 @@ message MigrationHistory
     optional bool heTriggerSelectPinsMigrated = 5 [default = false];
 }
 
+// Only changeable through setWifiOptions, over USB. Never exported: it holds secrets.
+message WifiOptions
+{
+    optional bool enabled = 1;
+    optional string ssid = 2 [(nanopb).max_length = 32];
+    optional string password = 3 [(nanopb).max_length = 63];
+    optional string pin = 4 [(nanopb).max_length = 32];
+}
+
 message Config
 {
     optional string boardVersion = 1 [(nanopb).max_length = 31];
@@ -1100,4 +1109,6 @@ message Config
 	optional BootModeOptions bootModeOptions = 16;
 
     optional bytes switchIdentitySeed = 17 [(nanopb).max_size = 16];
+
+    optional WifiOptions wifiOptions = 18 [(nanopb).disallow_export = true];
 }

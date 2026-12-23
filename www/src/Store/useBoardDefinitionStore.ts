@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import Http from '../Services/Http';
 import WebApi, { baseUrl } from '../Services/WebApi';
 
 type State = {
@@ -36,7 +37,7 @@ const useBoardDefinition = create<State & Actions>()((set) => ({
 
 		try {
 			const [definition] = await Promise.all([
-				fetch(`${baseUrl}/api/getBoardDefinition`).then((res) => res.json()),
+				Http.get(`${baseUrl}/api/getBoardDefinition`).then(({ data }) => data),
 			]);
 
 			set({ boardDefinition: definition.pico });

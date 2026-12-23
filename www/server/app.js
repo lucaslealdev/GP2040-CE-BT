@@ -23,6 +23,77 @@ app.use((req, res, next) => {
 	next();
 });
 
+// WIFI_REMOTE=1 simulates a browser on the Wi-Fi network: asks for the PIN 123456
+const wifiRemote = process.env.WIFI_REMOTE === '1';
+const wifiToken = '0123456789abcdef';
+const wifiOptions = {
+	enabled: true,
+	ssid: 'My "home" network',
+	password: 'password',
+	pin: '123456',
+};
+let loginFailures = 0;
+let loginLockedUntil = 0;
+
+app.use((req, res, next) => {
+	const [, token] = req.url.match(/^\/api\/~([^/]*)\//) ?? [];
+	if (token !== undefined) {
+		req.url = req.url.replace(`~${token}/`, '');
+	}
+	if (
+		wifiRemote &&
+		req.url.startsWith('/api/') &&
+		req.url !== '/api/login' &&
+		token !== wifiToken
+	) {
+		return res.status(401).send({ success: false, error: 'unauthorized' });
+	}
+	next();
+});
+
+app.post('/api/login', (req, res) => {
+	const wait = loginLockedUntil - Date.now();
+	if (wait > 0) {
+		return res
+			.status(429)
+			.send({ success: false, retryAfter: Math.ceil(wait / 1000) });
+	}
+	if (req.body.pin !== wifiOptions.pin) {
+		loginFailures += 1;
+		if (loginFailures >= 5) {
+			loginFailures = 0;
+			loginLockedUntil = Date.now() + 30000;
+		}
+		return res.status(401).send({ success: false });
+	}
+	loginFailures = 0;
+	return res.send({ success: true, token: wifiToken });
+});
+
+app.get('/api/getWifiOptions', (req, res) => {
+	return res.send({
+		supported: true,
+		editable: !wifiRemote,
+		enabled: wifiOptions.enabled,
+		ssid: wifiOptions.ssid,
+		hasPassword: Boolean(wifiOptions.password),
+		hasPin: Boolean(wifiOptions.pin),
+		state: 'connected',
+		error: '',
+		ip: '192.168.1.50',
+		mac: '28:cd:c1:00:00:01',
+		rssi: -58,
+	});
+});
+
+app.post('/api/setWifiOptions', (req, res) => {
+	if (wifiRemote) {
+		return res.status(403).send({ success: false, error: 'usb-only' });
+	}
+	Object.assign(wifiOptions, req.body);
+	return res.send({ success: true });
+});
+
 app.get('/api/getBoardDefinition', (req, res) => {
 	return res.send(
 		readFileSync(path.resolve(__dirname, '../src/Data/Boards.json'), 'utf8'),

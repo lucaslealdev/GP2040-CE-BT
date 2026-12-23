@@ -138,7 +138,7 @@ typedef struct __attribute__((packed, aligned(1))){
     uint8_t temperature;
     PSSensor gyroscope;
     PSSensor accelerometer;
-    uint8_t misc[4];
+    uint8_t misc[5];
     uint8_t powerLevel : 4;
     uint8_t charging : 1;
     uint8_t headphones : 1;
@@ -300,7 +300,7 @@ typedef struct __attribute__((packed, aligned(1))) {
             uint8_t tpadIncrement;
             TouchpadData touchpadData;
     
-            uint8_t mystery2[21];
+            uint8_t mystery2[20];
         } gamepad;
         struct __attribute__((packed, aligned(1))) {
             uint8_t mystery0[22];

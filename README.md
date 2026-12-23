@@ -19,6 +19,32 @@
 
 ---
 
+## About this fork
+
+Unofficial fork of [GP2040-CE](https://github.com/OpenStickCommunity/GP2040-CE) that adds, on the Raspberry Pi Pico 2 W:
+
+- Bluetooth controllers as the input of the board.
+- Web configuration over Wi-Fi.
+
+It is not maintained or supported by the OpenStickCommunity team; please do not report its problems to them. Setup and controls are in [configs/Pico2W](configs/Pico2W/README.md).
+
+### Credits
+
+| Project | What it provides here | License |
+| ------- | --------------------- | ------- |
+| [OpenStickCommunity/GP2040-CE](https://github.com/OpenStickCommunity/GP2040-CE) | The firmware this fork is based on, including the console modes, PS4 authentication and web configurator | MIT |
+| [ricardoquesada/bluepad32](https://github.com/ricardoquesada/bluepad32) | Bluetooth controller support, downloaded at build time and [patched](lib/bluepad32/touchpad-click.patch) for the touchpad click; `btstack_config.h` is adapted from its Pico W example | Apache-2.0 |
+| [raspberrypi/pico-examples](https://github.com/raspberrypi/pico-examples) | Original BTstack configuration that the Bluepad32 example comes from | BSD-3-Clause |
+| [bluekitchen/btstack](https://github.com/bluekitchen/btstack) | Bluetooth stack, from the Pico SDK | BlueKitchen (non-commercial), with Raspberry Pi's supplemental license |
+| [georgerobotics/cyw43-driver](https://github.com/georgerobotics/cyw43-driver) | Driver for the radio of the Pico 2 W, from the Pico SDK | Non-commercial, with Raspberry Pi's supplemental license |
+| [raspberrypi/pico-sdk](https://github.com/raspberrypi/pico-sdk) | SDK, with [lwIP](https://github.com/lwip-tcpip/lwip) and [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) | BSD-3-Clause, BSD-3-Clause, Apache-2.0 |
+
+The code that connects these pieces (Bluetooth input add-on, Pico2W board configuration, Wi-Fi web configuration) is released under the MIT license of GP2040-CE.
+
+**Commercial use:** BTstack and cyw43-driver are free for commercial use only under Raspberry Pi's terms, which are limited to Raspberry Pi hardware. Read [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) before selling a product, and include that file when you distribute a compiled firmware.
+
+---
+
 ## What is GP2040-CE?
 
 GP2040-CE (Community Edition) is open source firmware for game controllers. It reads your buttons and sends them to your PC or console in the format it expects. It runs on boards with an RP2040 or RP2350 chip, such as the Raspberry Pi Pico and Pico 2.
@@ -78,6 +104,29 @@ And so much more!
 See [all of the add-ons](https://gp2040-ce.info/add-ons) or have a look around [the site](https://gp2040-ce.info).
 
 ---
+
+## Shortcuts
+
+These shortcuts apply to a Bluetooth controller connected to the [Pico 2 W build](configs/Pico2W/README.md). Buttons use PlayStation names.
+
+### Input mode
+
+With the controller connected, you can change the input mode at any time: hold Share + Options + one face button for 3 seconds.
+
+| Button   | Input mode  |
+| -------- | ----------- |
+| Triangle | PS4         |
+| Square   | PS3         |
+| Circle   | XInput (PC) |
+| Cross    | Switch      |
+
+The board saves the mode and restarts, so the controller has to reconnect.
+
+### Web configuration mode
+
+Hold Options + Square + Triangle for 4 seconds on the controller. The controller does not work while the board is in this mode, so return to gamepad mode with the Reboot button of the web interface, or unplug the board and plug it back in.
+
+The Pico 2 W can also be configured over Wi-Fi, without a computer, once the network is set up. See [Web configuration over Wi-Fi](configs/Pico2W/README.md#web-configuration-over-wi-fi).
 
 ## Performance
 

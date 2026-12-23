@@ -49,6 +49,7 @@ public:
 	Mask_t getPressedGpios() const;
 	PeripheralOptions& getPeripheralOptions() { return config.peripheralOptions; }
 	BootModeOptions& getBootModeOptions() { return config.bootModeOptions; }
+	WifiOptions& getWifiOptions() { return config.wifiOptions; }
 
 	void init();
 	bool save();

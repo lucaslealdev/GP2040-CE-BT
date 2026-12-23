@@ -47,6 +47,7 @@ try changing the first byte of tud_network_mac_address[] below from 0x02 to 0x00
 #include "dhserver.h"
 #include "dnserver.h"
 #include "lwip/init.h"
+#include "lwip/sys.h"
 #include "lwip/timeouts.h"
 #include "lwip/apps/httpd.h"
 #include "lwip/apps/mdns.h"
@@ -87,9 +88,18 @@ static const dhcp_config_t dhcp_config =
     TU_ARRAY_SIZE(entries),                    /* num entry */
     entries                                    /* entries */
 };
+
+/* how long to wait for the host to read the previous packet */
+#define XMIT_TIMEOUT_MS 100
+
+/* set when the host configured the device but does not read from it, as a console may do */
+static bool xmit_stalled = false;
+
 static err_t linkoutput_fn(struct netif *netif, struct pbuf *p)
 {
   (void)netif;
+
+  const uint32_t start = sys_now();
 
   for (;;)
   {
@@ -100,8 +110,17 @@ static err_t linkoutput_fn(struct netif *netif, struct pbuf *p)
     /* if the network driver can accept another packet, we make it happen */
     if (tud_network_can_xmit(p->tot_len))
     {
+      xmit_stalled = false;
       tud_network_xmit(p, 0 /* unused for this example */);
       return ERR_OK;
+    }
+
+    /* drop the packet instead of blocking the main loop; once stalled, drop without
+    waiting until the host reads again */
+    if (xmit_stalled || (sys_now() - start) >= XMIT_TIMEOUT_MS)
+    {
+      xmit_stalled = true;
+      return ERR_TIMEOUT;
     }
 
     /* transfer execution to TinyUSB in the hopes that it will finish transmitting the prior packet */
@@ -238,6 +257,11 @@ int rndis_init(const char *hostname)
   httpd_init();
 
   return 0;
+}
+
+struct netif *rndis_get_netif(void)
+{
+  return &netif_data;
 }
 
 void rndis_task(void)

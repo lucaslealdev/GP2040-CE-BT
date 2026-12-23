@@ -1,0 +1,37 @@
+diff --git a/src/components/bluepad32/parser/uni_hid_parser_ds4.c b/src/components/bluepad32/parser/uni_hid_parser_ds4.c
+index d941126..ef2ca83 100644
+--- a/src/components/bluepad32/parser/uni_hid_parser_ds4.c
++++ b/src/components/bluepad32/parser/uni_hid_parser_ds4.c
+@@ -390,6 +390,8 @@ static void ds4_parse_input_report_01(uni_hid_device_t* d, const ds4_input_repor
+         ctl->gamepad.buttons |= BUTTON_THUMB_R;  // Thumb R
+     if (r->buttons[2] & 0x01)
+         ctl->gamepad.misc_buttons |= MISC_BUTTON_SYSTEM;  // PS
++    if (r->buttons[2] & 0x02)
++        ctl->gamepad.misc_buttons |= MISC_BUTTON_CAPTURE;  // Touchpad click
+ 
+     // Brake & throttle
+     ctl->gamepad.brake = r->brake * 4;
+@@ -440,6 +442,8 @@ static void ds4_parse_input_report_11(uni_hid_device_t* d, const ds4_input_repor
+         ctl->gamepad.buttons |= BUTTON_THUMB_R;  // Thumb R
+     if (r->buttons[2] & 0x01)
+         ctl->gamepad.misc_buttons |= MISC_BUTTON_SYSTEM;  // PS
++    if (r->buttons[2] & 0x02)
++        ctl->gamepad.misc_buttons |= MISC_BUTTON_CAPTURE;  // Touchpad click
+ 
+     // Brake & throttle
+     ctl->gamepad.brake = r->brake * 4;
+diff --git a/src/components/bluepad32/parser/uni_hid_parser_ds5.c b/src/components/bluepad32/parser/uni_hid_parser_ds5.c
+index 5ad4788..def7a5e 100644
+--- a/src/components/bluepad32/parser/uni_hid_parser_ds5.c
++++ b/src/components/bluepad32/parser/uni_hid_parser_ds5.c
+@@ -801,8 +801,8 @@ void uni_hid_parser_ds5_parse_input_report(uni_hid_device_t* d, const uint8_t* r
+         ctl->gamepad.buttons |= BUTTON_THUMB_R;  // Thumb R
+     if (r->buttons[2] & 0x01)
+         ctl->gamepad.misc_buttons |= MISC_BUTTON_SYSTEM;  // PS
+-    if (r->buttons[2] & 0x04)
+-        ctl->gamepad.misc_buttons |= MISC_BUTTON_CAPTURE;  // "mute" button
++    if (r->buttons[2] & 0x02)
++        ctl->gamepad.misc_buttons |= MISC_BUTTON_CAPTURE;  // Touchpad click
+ 
+     // Gyro: DualSense native axes already match the canonical right-handed Y-up frame (X=pitch, Y=yaw, Z=roll).
+     // Factory calibration normalizes raw counts to (1 / DS5_GYRO_RES_PER_DEG_S) deg/s, which we scale to rad/s.

@@ -41,7 +41,16 @@
 #define LWIP_RAW                        0
 #define LWIP_NETCONN                    0
 #define LWIP_SOCKET                     0
+#if GP2040_WIFI_CONFIG
+#define LWIP_DHCP                       1
+#define LWIP_DHCP_DOES_ACD_CHECK        0
+#define LWIP_NETIF_HOSTNAME             1
+#define MEM_SIZE                        8000
+#define MEMP_NUM_UDP_PCB                6 // USB DHCP and DNS servers, mDNS, DHCP client
+#define MEMP_NUM_TCP_PCB                10
+#else
 #define LWIP_DHCP                       0
+#endif
 #define LWIP_ICMP                       1
 #define LWIP_UDP                        1
 #define LWIP_TCP                        1
@@ -63,13 +72,21 @@
 #define LWIP_HTTPD_SUPPORT_11_KEEPALIVE 0 // Causes lockups with CGI requests
 #define LWIP_HTTPD_ABORT_ON_CLOSE_MEM_ERROR 1
 
+#if GP2040_WIFI_CONFIG
+#define LWIP_SINGLE_NETIF               0 // USB and Wi-Fi
+#else
 #define LWIP_SINGLE_NETIF               1
+#endif
 
 #define LWIP_IGMP                       1
 #define LWIP_MDNS_RESPONDER             1
 #define MDNS_MAX_SERVICES               1
 #define LWIP_MDNS_SEARCH                0
+#if GP2040_WIFI_CONFIG
+#define MEMP_NUM_SYS_TIMEOUT            (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 16) // mDNS on two interfaces
+#else
 #define MEMP_NUM_SYS_TIMEOUT            (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 8)
+#endif
 #define LWIP_NUM_NETIF_CLIENT_DATA      1
 
 #define LWIP_RAND()                     ((uint32_t)get_rand_32())

@@ -21,6 +21,7 @@ import LayoutConfig from './LayoutConfig';
 import Proto from './Proto/Index';
 import LedConfigPage from './LedConfigPage';
 import BootModeMapping from './BootModeMapping';
+import WifiPage from './WifiPage';
 
 export default {
 	LedConfigPage,
@@ -46,4 +47,5 @@ export default {
 	HETrigger,
 	BootModeMapping,
 	AbsoluteAnalog,
+	WifiPage,
 };

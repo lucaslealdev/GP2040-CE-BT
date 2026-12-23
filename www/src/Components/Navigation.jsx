@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { Nav, NavDropdown, Navbar, Button, Modal } from 'react-bootstrap';
 import { NavLink } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -22,6 +22,13 @@ const Navigation = () => {
 
 	const [show, setShow] = useState(false);
 	const [isRebooting, setIsRebooting] = useState(null); // null because we want the button to assume untouched state
+	const [wifiSupported, setWifiSupported] = useState(false);
+
+	useEffect(() => {
+		WebApi.getWifiOptions().then((options) =>
+			setWifiSupported(Boolean(options?.supported)),
+		);
+	}, []);
 
 	const handleClose = () => setShow(false);
 	const handleShow = () => {
@@ -110,6 +117,11 @@ const Navigation = () => {
 						<NavDropdown.Item as={NavLink} eventKey={eventKey++} to="/macro">
 							{t('Navigation:macro-label')}
 						</NavDropdown.Item>
+						{wifiSupported && (
+							<NavDropdown.Item as={NavLink} eventKey={eventKey++} to="/wifi">
+								{t('Navigation:wifi-label')}
+							</NavDropdown.Item>
+						)}
 						<NavDropdown.Item as={NavLink} eventKey={eventKey++} to="/backup">
 							{t('Navigation:backup-label')}
 						</NavDropdown.Item>

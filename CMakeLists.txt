@@ -178,7 +178,36 @@ pico_sdk_init()
 add_compile_options(-fdata-sections -ffunction-sections)
 add_link_options(-Wl,--gc-sections)
 
+# Web configuration over Wi-Fi. The flag changes lwipopts.h, which every library
+# that uses lwIP includes, so it must be global and set before lib is added.
+if(GP2040_WIFI_CONFIG)
+  if(NOT GP2040_BT_HOST)
+    message(FATAL_ERROR "GP2040_WIFI_CONFIG requires GP2040_BT_HOST, which links the CYW43 driver")
+  endif()
+  add_compile_definitions(GP2040_WIFI_CONFIG=1)
+
+  # Treats USB requests as if they came from the network, to test the PIN over USB.
+  # Never release a build with it: Wi-Fi can no longer be configured.
+  if(GP2040_WIFI_AUTH_TEST)
+    message(WARNING "GP2040_WIFI_AUTH_TEST is on: test build, do not release")
+    add_compile_definitions(GP2040_WIFI_AUTH_TEST=1)
+  endif()
+endif()
+
 add_subdirectory(lib)
+
+if(GP2040_BT_HOST)
+  # btstack_config.h and sdkconfig.h must be visible to BTstack and Bluepad32
+  include_directories(headers/bluetooth)
+  FetchContent_Declare(bluepad32
+    GIT_REPOSITORY https://github.com/ricardoquesada/bluepad32.git
+    GIT_TAG        d49ff7afb30ea29317d913b1fdea4434515cfe6e
+    GIT_SUBMODULES ""
+    PATCH_COMMAND  ${CMAKE_COMMAND} -DPATCH=${CMAKE_SOURCE_DIR}/lib/bluepad32/touchpad-click.patch -P ${CMAKE_SOURCE_DIR}/lib/bluepad32/apply.cmake
+    SOURCE_SUBDIR  src/components/bluepad32
+  )
+  FetchContent_MakeAvailable(bluepad32)
+endif()
 
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
   # Activate some compiler / linker options to aid us with diagnosing stack space issues in Debug builds
@@ -359,6 +388,24 @@ SNESpad
 pico_mbedtls
 nanopb
 )
+
+# Bluetooth controller input (boards with a CYW43 radio)
+if(GP2040_BT_HOST)
+  target_sources(${PROJECT_NAME} PRIVATE
+    src/addons/gamepad_bt_host.cpp
+    src/bluetooth/bt_gamepad_host.c)
+  target_compile_definitions(${PROJECT_NAME} PUBLIC GP2040_BT_HOST=1)
+  target_link_libraries(${PROJECT_NAME}
+    pico_cyw43_arch_none
+    pico_btstack_classic
+    pico_btstack_ble
+    pico_btstack_cyw43
+    bluepad32)
+endif()
+
+if(GP2040_WIFI_CONFIG)
+  target_sources(${PROJECT_NAME} PRIVATE src/wifi/wifi_config.c)
+endif()
 
 target_include_directories(${PROJECT_NAME} PUBLIC
 headers

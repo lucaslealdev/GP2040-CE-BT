@@ -9,6 +9,7 @@ import BackupPage from './BackupPage';
 import DisplayConfig from './DisplayConfig';
 import AddonsConfig from './AddonsConfig';
 import LedConfigPage from './LedConfigPage';
+import WifiPage from './WifiPage';
 
 export default {
 	LedConfigPage,
@@ -22,4 +23,5 @@ export default {
 	BackupPage,
 	DisplayConfig,
 	AddonsConfig,
+	WifiPage,
 };

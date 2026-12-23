@@ -9,6 +9,7 @@ import AnalogPinOptions from '../Components/AnalogPinOptions';
 import { AppContext } from '../Contexts/AppContext';
 import FormControl from '../Components/FormControl';
 import { AddonPropTypes } from '../Pages/AddonsConfigPage';
+import Http from '../Services/Http';
 
 import useBoardDefinition from '../Store/useBoardDefinitionStore';
 import { useRememberedTab } from '../Hooks/useRememberedTab';
@@ -302,10 +303,13 @@ const Analog = ({
 					y: number;
 				};
 				try {
-					const response = await fetch(`/api/getJoystickCenter${suffix}`, {
-						signal,
-						cache: 'no-store',
-					});
+					const response = await Http.request(
+						`/api/getJoystickCenter${suffix}`,
+						{
+							signal,
+							cache: 'no-store',
+						},
+					);
 					if (!response.ok) {
 						throw new Error(`HTTP ${response.status}`);
 					}

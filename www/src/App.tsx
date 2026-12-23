@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Route, Routes } from 'react-router-dom';
 import { AppContextProvider } from './Contexts/AppContext';
 
 import Navigation from './Components/Navigation';
+import WifiSession from './Components/WifiSession';
 
 import HomePage from './Pages/HomePage';
 import PinMappingPage from './Pages/PinMapping';
@@ -15,6 +16,7 @@ import BackupPage from './Pages/BackupPage';
 import PlaygroundPage from './Pages/PlaygroundPage';
 import InputMacroAddonPage from './Pages/InputMacroAddonPage';
 import LedConfigPage from './Pages/LedConfigPage';
+import WifiPage from './Pages/WifiPage';
 
 import './App.scss';
 import BootModeMappingPage from './Pages/BootModeMapping';
@@ -24,6 +26,7 @@ const App = () => {
 		<AppContextProvider>
 			<Router>
 				<Navigation />
+				<WifiSession />
 				<div className="body-content container-lg">
 					<Routes>
 						<Route path="/" element={<HomePage />} />
@@ -44,6 +47,7 @@ const App = () => {
 						<Route path="/backup" element={<BackupPage />} />
 						<Route path="/playground" element={<PlaygroundPage />} />
 						<Route path="/macro" element={<InputMacroAddonPage />} />
+						<Route path="/wifi" element={<WifiPage />} />
 					</Routes>
 				</div>
 			</Router>

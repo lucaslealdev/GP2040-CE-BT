@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { INPUT_MODE_OPTIONS } from '../Data/InputBootModes';
+import Http from '../Services/Http';
 import WebApi, { baseUrl } from '../Services/WebApi';
 import { InputMode } from '@proto/enums';
 import { nanoid } from 'nanoid';
@@ -143,7 +144,9 @@ export const useBootModeStore = create<State & { actions: Actions }>()(
 				let response: APIResponseData;
 
 				const [boardDefinition] = await Promise.all([
-					fetch(`${baseUrl}/api/getBoardDefinition`).then((res) => res.json()),
+					Http.get(`${baseUrl}/api/getBoardDefinition`).then(
+						({ data }) => data,
+					),
 				]);
 
 				const NUM_PINS = boardDefinition.maxPin + 1;

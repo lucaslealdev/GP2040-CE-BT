@@ -476,6 +476,12 @@ void ConfigUtils::initUnsetPropertiesWithDefaults(Config& config)
         config.has_switchIdentitySeed = true;
     }
 
+    // wifiOptions
+    INIT_UNSET_PROPERTY(config.wifiOptions, enabled, false);
+    INIT_UNSET_PROPERTY_STR(config.wifiOptions, ssid, "");
+    INIT_UNSET_PROPERTY_STR(config.wifiOptions, password, "");
+    INIT_UNSET_PROPERTY_STR(config.wifiOptions, pin, "");
+
     // gamepadOptions
     INIT_UNSET_PROPERTY(config.gamepadOptions, inputMode, DEFAULT_INPUT_MODE);
     INIT_UNSET_PROPERTY(config.gamepadOptions, dpadMode, DEFAULT_DPAD_MODE);
