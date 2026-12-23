@@ -28,6 +28,8 @@ Unofficial fork of [GP2040-CE](https://github.com/OpenStickCommunity/GP2040-CE) 
 
 It is not maintained or supported by the OpenStickCommunity team; please do not report its problems to them. Setup and controls are in [configs/Pico2W](configs/Pico2W/README.md).
 
+Download: `GP2040-CE_Pico2W.uf2` from the [latest build](https://github.com/lucaslealdev/GP2040-CE-BT/releases/tag/latest-build). Hold BOOTSEL while plugging in the Pico 2 W and copy the file to the drive that appears.
+
 ### Credits
 
 | Project | What it provides here | License |

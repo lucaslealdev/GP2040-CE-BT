@@ -1,0 +1,95 @@
+# Builds the Pico 2 W firmware and keeps a single release, overwritten by every build of main.
+# It replaces cmake.yml, which builds every board and is disabled in this repository.
+name: Pico 2 W release
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+jobs:
+  call-node-workflow:
+    uses: ./.github/workflows/node.js.yml
+
+  build:
+    needs: [call-node-workflow]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: jwlawson/actions-setup-cmake@v2
+        with:
+          cmake-version: "3.31.x"
+
+      - uses: actions/checkout@v6.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - uses: carlosperate/arm-none-eabi-gcc-action@v1
+        with:
+          release: '15.3.Rel1'
+
+      - uses: actions/checkout@v6.0.1
+        with:
+          repository: raspberrypi/pico-sdk
+          ref: 2.3.1
+          path: pico-sdk
+
+      - name: Checkout pico-sdk submodules
+        working-directory: ${{github.workspace}}/pico-sdk
+        run: git submodule update --init
+
+      - uses: actions/download-artifact@v7.0.0
+        with:
+          name: fsData
+          path: ${{github.workspace}}/lib/httpd/
+
+      - name: Build
+        env:
+          PICO_SDK_PATH: ${{github.workspace}}/pico-sdk
+          GP2040_BOARDCONFIG: Pico2W
+          SKIP_WEBBUILD: "TRUE"
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel $(nproc)
+
+      # A fixed file name, so each upload replaces the previous one
+      - run: mv build/GP2040-CE_*_Pico2W.uf2 GP2040-CE_Pico2W.uf2
+
+      # The licenses have to travel with the compiled firmware
+      - uses: actions/upload-artifact@v6.0.0
+        with:
+          name: release
+          path: |
+            GP2040-CE_Pico2W.uf2
+            LICENSE
+            THIRD_PARTY_NOTICES.md
+          if-no-files-found: error
+
+  release:
+    needs: [build]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    concurrency:
+      group: latest-build-release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: latest-build
+    steps:
+      - uses: actions/download-artifact@v7.0.0
+        with:
+          name: release
+
+      - name: Publish release
+        run: |
+          FILES="GP2040-CE_Pico2W.uf2 LICENSE THIRD_PARTY_NOTICES.md"
+          NOTES="Unofficial Pico 2 W build with Bluetooth and Wi-Fi, from commit $GITHUB_SHA. Licenses of the included software are in LICENSE and THIRD_PARTY_NOTICES.md."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true
+            gh release upload "$TAG" $FILES --clobber
+            gh release edit "$TAG" --notes "$NOTES"
+          else
+            gh release create "$TAG" $FILES --target "$GITHUB_SHA" --title "Latest build" --notes "$NOTES"
+          fi
